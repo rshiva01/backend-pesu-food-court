@@ -24,6 +24,13 @@ FIELD_HINTS = {
     "groups": "You can order from up to 4 counters at once",
 }
 MENU_HINT = "Check the item details"
+# Admin "New vendor" form; same text as the mock.
+ADMIN_HINTS = {
+    "name": "Name must be 2–40 characters",  # noqa: RUF001 (UI text)
+    "slug": "Slug: lowercase letters, numbers, dashes",
+    "token_prefix": "Token prefix must be 3 letters",
+    "username": "Username: 3–20 letters, numbers, _",  # noqa: RUF001 (UI text)
+}
 
 
 @asynccontextmanager
@@ -51,7 +58,8 @@ def create_app() -> FastAPI:
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         # Field locations only — never echo submitted values back.
         fields = [".".join(str(p) for p in e["loc"][1:]) for e in exc.errors()]
-        detail = next((FIELD_HINTS[f] for f in fields if f in FIELD_HINTS), None)
+        hints = ADMIN_HINTS if request.url.path.startswith("/api/v1/admin/") else FIELD_HINTS
+        detail = next((hints[f] for f in fields if f in hints), None)
         if detail is None and request.url.path.startswith("/api/v1/vendor/menu"):
             detail = MENU_HINT
         return JSONResponse(

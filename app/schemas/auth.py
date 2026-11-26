@@ -43,6 +43,12 @@ class StaffUserOut(BaseModel):
     username: str
     name: str
     role: Literal["vendor", "admin"]
+    must_change_password: bool = False
+
+
+class PasswordChangeIn(Strict):
+    current_password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    new_password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 class VendorMeOut(BaseModel):

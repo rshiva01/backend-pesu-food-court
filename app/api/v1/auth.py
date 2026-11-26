@@ -1,19 +1,23 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import current_student
-from app.core.security import Audience
+from app.core.deps import current_staff_any, current_student
+from app.core.security import Audience, read_access_token
 from app.db.models import StaffAccount, User
 from app.db.session import get_session
 from app.schemas.auth import (
     OtpRequest,
     OtpRequestOut,
     OtpVerify,
+    PasswordChangeIn,
     StaffLogin,
     StaffUserOut,
     UserOut,
 )
 from app.services import auth as svc
+from app.services import staff_accounts
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -23,7 +27,13 @@ def user_out(u: User) -> UserOut:
 
 
 def staff_out(u: User, a: StaffAccount) -> StaffUserOut:
-    return StaffUserOut(id=u.id, username=a.username, name=u.name or a.username, role=u.role.value)
+    return StaffUserOut(
+        id=u.id,
+        username=a.username,
+        name=u.name or a.username,
+        role=u.role.value,
+        must_change_password=a.must_change_password,
+    )
 
 
 @router.post("/otp/request", status_code=202)
@@ -88,6 +98,26 @@ async def staff_login(
         db, body.username, body.password, body.totp, svc.client_ip(request)
     )
     await svc.start_session(db, user, "staff", False, request, response)
+    await db.commit()
+    return staff_out(user, acct)
+
+
+@router.post("/staff/password")
+async def staff_password(
+    body: PasswordChangeIn,
+    request: Request,
+    user: User = Depends(current_staff_any),
+    db: AsyncSession = Depends(get_session),
+) -> StaffUserOut:
+    acct = await db.get(StaffAccount, user.id, with_for_update=True)
+    if acct is None:
+        raise HTTPException(401, "Not authenticated")
+    token = request.cookies.get(svc.cookie_names("staff")[0])
+    claims = read_access_token(token, "staff") if token else None
+    sid = uuid.UUID(claims["sid"]) if claims else None
+    await staff_accounts.change_password(
+        db, user, acct, body.current_password, body.new_password, sid, svc.client_ip(request)
+    )
     await db.commit()
     return staff_out(user, acct)
 
